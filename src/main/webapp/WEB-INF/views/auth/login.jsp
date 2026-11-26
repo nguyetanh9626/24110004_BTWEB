@@ -67,5 +67,6 @@
         </p>
     </div>
 </div>
+<script src="<c:url value='/static/js/app.js'/>"></script>
 </body>
 </html>
