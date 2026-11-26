@@ -1,0 +1,4 @@
+# Copy file nay thanh application-local.properties (o thu muc goc project, canh pom.xml) va dien thong tin that.
+# File application-local.properties da duoc .gitignore, KHONG commit.
+spring.datasource.username=jsp_app
+spring.datasource.password=DOI_MAT_KHAU_O_DAY
