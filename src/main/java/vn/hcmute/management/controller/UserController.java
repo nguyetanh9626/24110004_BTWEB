@@ -56,8 +56,8 @@ public class UserController {
             @RequestParam("size") Optional<Integer> size) {
 
         int count = (int) userService.count();
-        int currentPage = Math.max(1, page.orElse(1));
-        int pageSize = PageSizes.normalize(size.orElse(5));
+        int currentPage = PageSizes.normalizePage(page.orElse(1));
+        int pageSize = PageSizes.normalize(size.orElse(5), 5);
 
         Pageable pageable = PageRequest.of(currentPage - 1, pageSize, Sort.by("username"));
         Page<User> resultPage;
@@ -70,8 +70,9 @@ public class UserController {
             resultPage = userService.findAll(pageable);
         }
 
-        if (!resultPage.hasContent() && resultPage.getTotalPages() > 0 && currentPage > resultPage.getTotalPages()) {
-            currentPage = resultPage.getTotalPages();
+        // Trang vượt quá tổng số trang -> trang cuối (hoặc trang 1 nếu không có dữ liệu)
+        if (currentPage > 1 && currentPage > resultPage.getTotalPages()) {
+            currentPage = Math.max(1, resultPage.getTotalPages());
             pageable = PageRequest.of(currentPage - 1, pageSize, Sort.by("username"));
             resultPage = StringUtils.hasText(keyword) ? userService.search(keyword, pageable)
                     : userService.findAll(pageable);

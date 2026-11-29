@@ -10,11 +10,16 @@ final class PageSizes {
     private PageSizes() {
     }
 
-    /** Chặn size tùy ý trên URL (vd size=100000) để không tải quá nhiều bản ghi. */
-    static int normalize(int size) {
-        if (OPTIONS.contains(size)) {
-            return size;
-        }
-        return size < 3 ? 3 : Math.min(size, 20);
+    /**
+     * Chỉ chấp nhận đúng các giá trị 3, 5, 10, 15, 20.
+     * Giá trị khác (vd size=7, size=0, size=100000) được thay bằng giá trị mặc định của trang.
+     */
+    static int normalize(Integer size, int defaultSize) {
+        return size != null && OPTIONS.contains(size) ? size : defaultSize;
+    }
+
+    /** Số trang (bắt đầu từ 1): null, 0 hoặc số âm đều quy về trang 1. */
+    static int normalizePage(Integer page) {
+        return page == null || page < 1 ? 1 : page;
     }
 }

@@ -61,8 +61,8 @@ public class CategoryController {
             @RequestParam("size") Optional<Integer> size) {
 
         int count = (int) categoryServive.count();
-        int currentPage = Math.max(1, page.orElse(1));
-        int pageSize = PageSizes.normalize(size.orElse(3));
+        int currentPage = PageSizes.normalizePage(page.orElse(1));
+        int pageSize = PageSizes.normalize(size.orElse(3), 3);
 
         Pageable pageable = PageRequest.of(currentPage - 1, pageSize, Sort.by("name"));
         Page<Category> resultPage = null;
@@ -75,9 +75,10 @@ public class CategoryController {
             resultPage = categoryServive.findAll(pageable);
         }
 
-        // Nếu trang yêu cầu vượt quá tổng số trang (vd vừa xóa bản ghi cuối) -> lấy trang cuối cùng
-        if (!resultPage.hasContent() && resultPage.getTotalPages() > 0 && currentPage > resultPage.getTotalPages()) {
-            currentPage = resultPage.getTotalPages();
+        // Trang yêu cầu vượt quá tổng số trang (vd page=999, vừa xóa bản ghi cuối, hoặc tìm không có kết quả)
+        // -> lấy trang cuối cùng (hoặc trang 1 nếu không có dữ liệu)
+        if (currentPage > 1 && currentPage > resultPage.getTotalPages()) {
+            currentPage = Math.max(1, resultPage.getTotalPages());
             pageable = PageRequest.of(currentPage - 1, pageSize, Sort.by("name"));
             resultPage = StringUtils.hasText(name)
                     ? categoryServive.findByNameContaining(name, pageable)

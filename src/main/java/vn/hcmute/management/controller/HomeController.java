@@ -66,10 +66,16 @@ public class HomeController {
             @RequestParam(name = "name", required = false) String name,
             @RequestParam("page") Optional<Integer> page,
             @RequestParam("size") Optional<Integer> size) {
-        int currentPage = Math.max(1, page.orElse(1));
-        int pageSize = PageSizes.normalize(size.orElse(6));
+        int currentPage = PageSizes.normalizePage(page.orElse(1));
+        int pageSize = PageSizes.normalize(size.orElse(3), 3);
         Pageable pageable = PageRequest.of(currentPage - 1, pageSize, Sort.by("name"));
         Page<Category> resultPage = categoryService.findActive(name, pageable);
+        // Trang vượt quá tổng số trang -> trang cuối (hoặc trang 1 nếu không có dữ liệu)
+        if (currentPage > 1 && currentPage > resultPage.getTotalPages()) {
+            currentPage = Math.max(1, resultPage.getTotalPages());
+            pageable = PageRequest.of(currentPage - 1, pageSize, Sort.by("name"));
+            resultPage = categoryService.findActive(name, pageable);
+        }
         if (StringUtils.hasText(name)) {
             model.addAttribute("name", name);
         }
