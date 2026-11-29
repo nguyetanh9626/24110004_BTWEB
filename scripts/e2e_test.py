@@ -218,6 +218,123 @@ s, u, html, _ = c3.post("/profile", {"_csrf": c3.csrf("/profile"), "fullName": "
 s, u, html, _ = c3.get("/admin", follow=False)
 check("USER khong tu nang quyen qua /profile", s == 403, str(s))
 
+# =====================================================================
+# Bổ sung: tài nguyên tĩnh, quét toàn bộ trang, phân trang biên, quyền backend, BCrypt
+# =====================================================================
+import subprocess
+
+
+def page_info(html):
+    sel = re.search(r'<option selected value="(\d+)"', html)
+    pg = re.search(r'Trang <strong>(\d+)</strong> / <strong>(\d+)</strong>', html)
+    return (sel.group(1) if sel else None), (f"{pg.group(1)}/{pg.group(2)}" if pg else None)
+
+
+def healthy(s, html):
+    return s == 200 and "Exception" not in html and "Lỗi 500" not in html and "Whitelabel" not in html
+
+
+# ---------- Tài nguyên tĩnh ----------
+for path, ctype in [("/static/css/app.css", "text/css"), ("/static/js/app.js", "javascript"),
+                    ("/static/images/categories/laptop.svg", "image/svg")]:
+    s, u, body, h = anon.get(path)
+    check(f"S1 tai nguyen tinh {path}", s == 200 and ctype in h.get("Content-Type", ""), f"{s} {h.get('Content-Type')}")
+
+# ---------- Quét toàn bộ trang theo vai trò (không 404/500) ----------
+for path in ["/", "/login", "/register"]:
+    s, u, html, _ = anon.get(path)
+    check(f"S2 khach truy cap {path}", healthy(s, html), str(s))
+c4 = Client()
+c4.login("user1", "User@123")
+for path in ["/", "/home", "/categories", "/profile"]:
+    s, u, html, _ = c4.get(path)
+    check(f"S3 USER truy cap {path} (layout web)", healthy(s, html) and "navbar-web" in html and "admin-sidebar" not in html, str(s))
+for path in ["/admin", "/admin/categories/searchpaginated", "/admin/categories/add", "/admin/categories/edit/1",
+             "/admin/users/searchpaginated", "/admin/users/add", "/admin/users/edit/1"]:
+    s, u, html, _ = adm.get(path)
+    check(f"S4 ADMIN truy cap {path} (layout admin)", healthy(s, html) and "admin-sidebar" in html and "navbar-web" not in html, str(s))
+s, u, html, _ = anon.get("/khong-ton-tai", follow=False)
+check("S5a khach vao URL khong ton tai -> chuyen ve /login", s == 302 and "/login" in u, f"{s} {u}")
+s, u, html, _ = c4.get("/khong-ton-tai")
+check("S5b da dang nhap: URL khong ton tai -> trang 404 tieng Viet", s == 404 and "Không tìm thấy trang" in html, str(s))
+s, u, html, _ = adm.get("/admin/categories/edit/abc")
+check("S6 ID sai kieu -> trang loi 400 (khong 500)", s == 400 and "Yêu cầu không hợp lệ" in html, str(s))
+
+# ---------- Phân trang: giá trị biên ----------
+L = "/admin/categories/searchpaginated"
+s, u, html, _ = adm.get(L + "?size=7")
+check("P1 size=7 (khong hop le) -> dung mac dinh 3", healthy(s, html) and page_info(html)[0] == "3", str(page_info(html)))
+s, u, html, _ = adm.get(L + "?size=100000")
+check("P2 size=100000 -> dung mac dinh 3", healthy(s, html) and page_info(html)[0] == "3", str(page_info(html)))
+for sz in ["3", "5", "10", "15", "20"]:
+    s, u, html, _ = adm.get(L + "?size=" + sz)
+    if page_info(html)[0] != sz:
+        break
+check("P3 size 3/5/10/15/20 deu duoc chap nhan", page_info(html)[0] == sz == "20", str(page_info(html)))
+s, u, html, _ = adm.get(L + "?name=" + urllib.parse.quote("Máy") + "&size=abc&page=1")
+check("P4 size=abc -> khong loi, giu tu khoa", healthy(s, html) and 'value="Máy"' in html and "size=" not in u.split("?")[1], u)
+s, u, html, _ = adm.get(L + "?name=" + urllib.parse.quote("Máy") + "&size=5&page=abc")
+check("P5 page=abc -> khong loi, giu tu khoa + size", healthy(s, html) and 'value="Máy"' in html and page_info(html)[0] == "5", u)
+s, u, html, _ = adm.get(L + "?page=99999999999")
+check("P6 page tran so nguyen -> khong loi, trang 1", healthy(s, html) and page_info(html)[1] == "1/4", str(page_info(html)))
+for p in ["0", "-5"]:
+    s, u, html, _ = adm.get(L + "?page=" + p)
+    check(f"P7 page={p} -> trang 1", healthy(s, html) and page_info(html)[1] == "1/4", str(page_info(html)))
+s, u, html, _ = adm.get(L + "?page=999")
+check("P8 page=999 -> trang cuoi 4/4 co du lieu", healthy(s, html) and page_info(html)[1] == "4/4" and "No Category" not in html, str(page_info(html)))
+s, u, html, _ = adm.get(L + "?name=khongcogi&page=4")
+check("P9 tim khong co ket qua + page=4 -> thong bao, khong loi", healthy(s, html) and "No Category" in html, str(page_info(html)))
+s, u, html, _ = adm.get(L + "?name=" + urllib.parse.quote("Máy") + "&size=3")
+check("P10 form doi page size giu tu khoa (input an name)", 'name="name" value="Máy"' in html, "")
+s, u, html, _ = adm.get("/admin/users/searchpaginated?size=7&page=abc")
+check("P11 User: size/page sai -> khong loi", healthy(s, html) and page_info(html)[0] in ("5",), str(page_info(html)))
+s, u, html, _ = adm.get("/admin/users/searchpaginated?keyword=khongcogi&page=9")
+check("P12 User: tim khong co ket qua -> thong bao", healthy(s, html) and "Không tìm thấy tài khoản" in html, "")
+s, u, html, _ = c4.get("/categories?page=99")
+check("P13 /categories page=99 -> trang cuoi co du lieu", healthy(s, html) and "Không tìm thấy danh mục" not in html and "Trang 4 / 4" in html, "")
+s, u, html, _ = c4.get("/categories?size=abc")
+check("P14 /categories size=abc -> khong loi", healthy(s, html), str(s))
+
+# ---------- USER gọi trực tiếp URL thêm/sửa/xóa (backend chặn) ----------
+tok = c4.csrf("/home")
+for method, path, data in [("GET", "/admin/categories/add", None), ("GET", "/admin/categories/edit/1", None),
+                           ("POST", "/admin/categories/save", {"name": "Hack", "status": "true"}),
+                           ("POST", "/admin/categories/delete/1", {}),
+                           ("GET", "/admin/users/add", None), ("GET", "/admin/users/edit/1", None),
+                           ("POST", "/admin/users/save", {"id": "3", "fullName": "X", "username": "user1",
+                                                          "email": "user1@example.com", "roleName": "ADMIN", "enabled": "true"}),
+                           ("POST", "/admin/users/delete/2", {})]:
+    if method == "GET":
+        s = c4.get(path, follow=False)[0]
+    else:
+        d = dict(data); d["_csrf"] = tok
+        s = c4.post(path, d, follow=False)[0]
+    check(f"R1 USER {method} {path} -> 403", s == 403, str(s))
+s, u, html, _ = adm.get("/admin/categories/searchpaginated?name=Hack")
+check("R2 du lieu khong bi thay doi boi USER (khong co 'Hack')", "No Category" in html, "")
+s, u, html, _ = adm.get("/admin/users/searchpaginated?keyword=manager")
+check("R3 tai khoan 'manager' van con, user1 van la USER", "manager@example.com" in html, "")
+s, u, html, _ = c4.get("/admin", follow=False)
+check("R4 user1 van khong co quyen ADMIN", s == 403, str(s))
+s, u, html, _ = anon.post("/admin/categories/delete/1", {"_csrf": "x"}, follow=False)
+check("R5 POST thieu/sai CSRF bi tu choi", s in (302, 403), str(s))
+
+# ---------- BCrypt trong database ----------
+try:
+    out = subprocess.run(["sqlcmd", "-S", r"localhost\SQLEXPRESS", "-E", "-d", "SpringBootJspManagement", "-W", "-h", "-1",
+                          "-Q", f"SET NOCOUNT ON; SELECT password FROM users WHERE username='{uname}'"],
+                         capture_output=True, text=True, timeout=30).stdout.strip()
+    check("B1 mat khau dang ky luu dang BCrypt ($2a$10$...)", out.startswith("$2a$10$") and "Test@123" not in out, out[:20])
+except (FileNotFoundError, subprocess.TimeoutExpired):
+    print("SKIP B1 (khong co sqlcmd de doc database)")
+
+# ---------- Dọn dẹp: ADMIN xóa tài khoản test vừa đăng ký ----------
+s, u, html, _ = adm.get("/admin/users/searchpaginated?keyword=" + uname)
+m = re.search(r"/admin/users/edit/(\d+)", html)
+if m:
+    s, u, html, _ = adm.post(f"/admin/users/delete/{m.group(1)}", {"_csrf": adm.csrf("/admin/users/add")})
+    check("C1 don dep tai khoan test", "Đã xóa tài khoản" in html, "")
+
 print()
 fails = [n for n, ok in results if not ok]
 print(f"{len(results) - len(fails)}/{len(results)} passed")

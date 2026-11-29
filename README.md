@@ -61,6 +61,17 @@ sqlcmd -S localhost\SQLEXPRESS -E -f 65001 -i data.sql
 sqlcmd -S localhost\SQLEXPRESS -E -v APP_PASSWORD="MatKhauCuaBan@123" -i create_login.sql
 ```
 
+> Chạy `sqlcmd` từ **bên trong** thư mục `database` (dùng đường dẫn tương đối), vì `sqlcmd` coi `/` là ký tự bắt đầu tùy chọn.
+
+| File | Tác dụng | Chạy lại nhiều lần |
+|---|---|---|
+| `schema.sql` | Tạo database và các bảng **nếu chưa có** | An toàn, không xóa bảng hay dữ liệu |
+| `data.sql` | Thêm dữ liệu mẫu **nếu chưa có** (theo name / username / email) | An toàn, không tạo trùng |
+| `create_login.sql` | Tạo / đổi mật khẩu SQL login `jsp_app` | An toàn |
+| `reset.sql` | **XÓA TOÀN BỘ** bảng và dữ liệu để làm lại từ đầu | ⚠ Thao tác xóa dữ liệu, chỉ dùng khi kiểm thử |
+
+Ứng dụng **không tự chạy** các file SQL này và không xóa dữ liệu khi khởi động lại.
+
 Sau đó tạo file **`application-local.properties`** ở thư mục gốc project (cạnh `pom.xml`) từ file mẫu:
 
 ```properties
@@ -69,6 +80,7 @@ spring.datasource.password=MatKhauCuaBan@123
 ```
 
 File này đã nằm trong `.gitignore`. Có thể dùng biến môi trường `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` thay thế.
+`application.properties` **không** chứa username/password. Nếu thiếu, ứng dụng dừng ngay khi khởi động và in hướng dẫn cấu hình.
 Chuỗi kết nối mặc định (trong `application.properties`):
 
 ```
@@ -89,6 +101,7 @@ java -jar target/SpringBoot_JSP_Management-1.0.0.jar
 
 - **IntelliJ IDEA**: File → Open → chọn `pom.xml` → chạy `SpringBootJspManagementApplication`. Working directory phải là thư mục project (để đọc `application-local.properties`).
 - **Eclipse / STS**: File → Import → Existing Maven Projects → Run As → Spring Boot App.
+- **VS Code** (Extension Pack for Java): mở file `SpringBootJspManagementApplication.java` → bấm **Run** phía trên hàm `main`, rồi tự mở trình duyệt vào địa chỉ bên dưới.
 
 Mở: <http://localhost:8090>
 
@@ -124,6 +137,8 @@ Có thể đăng nhập bằng **username hoặc email**.
 
 **Quy tắc an toàn khi quản lý User:** không tự xóa tài khoản đang đăng nhập; không tự hạ quyền / khóa chính mình; không xóa hoặc hạ quyền ADMIN hoạt động cuối cùng; để trống mật khẩu khi sửa thì giữ nguyên mật khẩu cũ; mật khẩu luôn mã hóa BCrypt.
 
+**Xử lý tham số phân trang:** `size` chỉ nhận 3, 5, 10, 15, 20 (giá trị khác dùng mặc định); `page` nhỏ hơn 1 quy về 1, lớn hơn tổng số trang quy về trang cuối. `page`/`size` không phải số (vd `page=abc`) sẽ được chuyển hướng về danh sách, bỏ tham số sai và giữ từ khóa (`PagingParamAdvice`). Không có dữ liệu hoặc tìm không có kết quả thì hiển thị thông báo, không lỗi.
+
 **Phân trang (theo tài liệu):** `Page<Category> findByNameContaining(String keyword, Pageable page)` → Service → Controller dùng `PageRequest.of(currentPage - 1, pageSize, Sort.by("name"))`, tính `pageNumbers`, truyền sang JSP bằng `ModelMap`. Phân trang thực hiện tại database (OFFSET/FETCH). Link trang, nút Previous/Next, ô chọn page size (3, 5, 10, 15, 20) và nút Xóa đều giữ nguyên từ khóa tìm kiếm.
 
 ## 6. Điều chỉnh để tương thích Spring Boot 4 (so với tài liệu)
@@ -139,12 +154,19 @@ Có thể đăng nhập bằng **username hoặc email**.
 
 ## 7. Kiểm thử
 
-Script `scripts/e2e_test.py` (Python 3, không cần thư viện ngoài) kiểm tra 51 mục: JSP, JSTL, SiteMesh, UTF-8, đăng ký (trùng username/email, validate), đăng nhập (đúng/sai/bị khóa/bằng email), đăng xuất, chặn USER vào `/admin` (cả GET và POST), CRUD Category (upload ảnh, trùng tên, sửa, xóa, ID không tồn tại), CRUD User (đổi role, giữ mật khẩu cũ, không tự xóa/hạ quyền), tìm kiếm + phân trang + đổi page size giữ từ khóa.
+**Kiểm thử đơn vị (không cần database):** `mvn test` chạy 21 test cho `PageSizes`, `PagingParamAdvice`, `DatabaseConfigCheck`.
+
+**Kiểm thử end-to-end:** script `scripts/e2e_test.py` (Python 3, không cần thư viện ngoài) gửi request HTTP thật tới ứng dụng đang chạy và kiểm tra 100 mục:
+- JSP, JSTL, SiteMesh (layout web / admin, trang đăng nhập không bị áp layout), UTF-8, CSS/JS/ảnh tải được, mọi trang theo từng vai trò không lỗi 404/500.
+- Đăng ký (trùng username/email, validate, mật khẩu lưu BCrypt trong DB), đăng nhập (đúng/sai/bị khóa/bằng email), đăng xuất.
+- USER gọi trực tiếp URL thêm/sửa/xóa của ADMIN bị chặn 403 và dữ liệu không đổi.
+- CRUD Category (upload ảnh, trùng tên, sửa, xóa, ID không tồn tại/sai kiểu), CRUD User (đổi role, giữ mật khẩu cũ, không tự xóa/hạ quyền).
+- Tìm kiếm + phân trang: giữ từ khóa, page size hợp lệ/không hợp lệ, page = 0, âm, quá lớn, không phải số.
 
 ```bash
 mvn spring-boot:run          # cửa sổ 1
-python scripts/e2e_test.py   # cửa sổ 2  ->  51/51 passed
+python scripts/e2e_test.py   # cửa sổ 2  ->  100/100 passed
+# chạy với cổng khác: set BASE=http://localhost:8092  (PowerShell: $env:BASE="http://localhost:8092")
 ```
 
-Script tạo tài khoản `tester...` và một category tạm (category được xóa ở cuối); có thể xóa tài khoản test bằng
-`DELETE FROM users WHERE username LIKE 'tester%'`.
+Script tự dọn dẹp tài khoản và category tạo ra trong lúc kiểm thử.
