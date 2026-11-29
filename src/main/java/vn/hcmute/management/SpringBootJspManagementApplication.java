@@ -11,13 +11,16 @@ import org.springframework.core.annotation.Order;
 import org.springframework.web.filter.CharacterEncodingFilter;
 
 import vn.hcmute.management.config.CustomSiteMeshFilter;
+import vn.hcmute.management.config.DatabaseConfigCheck;
 
 @SpringBootApplication
 @Configuration
 public class SpringBootJspManagementApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(SpringBootJspManagementApplication.class, args);
+        SpringApplication app = new SpringApplication(SpringBootJspManagementApplication.class);
+        app.addListeners(new DatabaseConfigCheck());
+        app.run(args);
     }
 
     /**
